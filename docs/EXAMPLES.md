@@ -884,6 +884,28 @@ table = rc.batch_rqa(X[part::2], target_rr=0.05, theiler=1, rng=0,
 On the CPU the batch functions already use one worker process per physical
 core (`recurra doctor` prints how many) [DD-126].
 
+Joint and cross plots take the same call, with `kind=` and the other
+trajectories in `sources=`, as `windowed_recurrence` does [DD-128, DD-129]:
+
+```python
+# joint: a phase circle (d = 2) and an amplitude (d = 1), each window with its
+# own threshold per subsystem; the same number of points, any dimensions
+phase = X[:, :, :2]                     # (B, N, 2)
+amp = X[:, :, 2:]                       # (B, N, 1)
+joint = rc.batch_rqa(phase, kind="jrp", sources=[amp], target_rr=0.05,
+                     theiler=1, rng=0)
+joint[["rr_subsystem_0", "rr_subsystem_1", "RR", "independence_ratio", "DET"]]
+
+# cross: the phase circles of two channels, one threshold, no Theiler window;
+# profile=True adds the lag at which they match best and which one leads
+cross = rc.batch_rqa(phase, kind="crp", sources=[other_phase], target_rr=0.05,
+                     rng=0, profile=True)
+cross[["DET", "peak_offset", "profile_asymmetry"]]
+```
+
+Each row is `joint_recurrence_plot([phase[b], amp[b]], rng=0)` or
+`cross_recurrence_plot(phase[b], other_phase[b], rng=0)`, on either engine.
+
 ## 8c. Comparability across subjects [DD-42, DD-43, DD-44]
 
 Recurrence structures are only comparable if they were built the same way. Three defaults break that silently, so it is checked rather than assumed.

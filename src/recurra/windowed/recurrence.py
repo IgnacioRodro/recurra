@@ -205,10 +205,11 @@ class WindowedRecurrence:
         sequence to select. The line histograms are accumulated by streaming,
         so asking for RQA does not force any matrix into memory [DD-56].
 
-        ``engine`` and ``device`` choose where the histograms of recurrence
-        plots are computed: ``"auto"`` uses a CUDA device when PyTorch sees one
-        and says so, ``"numpy"`` is the reference, ``"torch"`` insists on the
-        device [DD-125]. The table is the same either way;
+        ``engine`` and ``device`` choose where the histograms of recurrence,
+        joint and cross plots are computed: ``"auto"`` uses a CUDA device when
+        PyTorch sees one and says so, ``"numpy"`` is the reference, ``"torch"``
+        insists on the device [DD-125, DD-128, DD-129]. The table is the same
+        either way;
         ``table.attrs["engine"]`` records which ran.
         """
         key = (bool(rqa) if isinstance(rqa, bool) else tuple(rqa), l_min, v_min,
@@ -236,6 +237,12 @@ class WindowedRecurrence:
                                             w_min=w_min, denominator=denominator,
                                             metrics="all" if rqa is True else list(rqa))
                 rm._rr = hist.recurrence_rate
+                # the subsystems' rates were counted with the joint plot
+                # [DD-128], so the row below does not walk them again
+                for part, r in zip(getattr(rm, "parts", ()),
+                                   hist.diagnostics.get("subsystem_rates", ()),
+                                   strict=False):
+                    part._rr = r
             elif rqa:
                 from ..rqa.metrics import rqa as _rqa
 
@@ -320,10 +327,11 @@ class WindowedRecurrence:
         """The line histograms of every window on the torch engine, if it runs.
 
         Returns ``({window: histogram}, provenance)``; an empty mapping when
-        the numpy engine is chosen. Recurrence plots with a scalar threshold
-        and a supported metric go to the device; anything else (cross and
-        joint plots, FAN or per-block thresholds) stays on the reference path
-        [DD-125].
+        the numpy engine is chosen. Recurrence, joint and cross plots with
+        scalar thresholds and a supported metric go to the device, with the
+        thresholds estimated when the windows were built; anything else (FAN
+        or per-block thresholds, the cosine metric) stays on the reference
+        path [DD-125, DD-128, DD-129].
         """
         from ..engine import resolve_engine
 
@@ -334,22 +342,42 @@ class WindowedRecurrence:
         from ..engine.torch_rqa import METRICS, device_histograms
         from ..recurrence.core import TRANSLATION_INVARIANT
 
+        def scalar(th):
+            return not (th.is_pointwise or th.is_per_block)
+
+        def centred(X, offset=None):
+            X = np.asarray(X, dtype=float)
+            return X - (X.mean(axis=0) if offset is None else offset)
+
         items = []
         for i in range(len(self)):
             rm = self[i]
-            th = rm.threshold
-            if (self.kind != "rp" or th.is_pointwise or th.is_per_block
-                    or rm.metric not in METRICS or rm.coords2 is not None):
+            if rm.metric not in METRICS or rm.metric not in TRANSLATION_INVARIANT:
                 continue
-            X = np.asarray(rm.coords, dtype=float)
-            offset = (X.mean(axis=0) if rm.metric in TRANSLATION_INVARIANT
-                      else np.zeros(X.shape[1]))
-            items.append((i, X - offset, float(th.scalar), int(rm.theiler), rm.metric))
+            if self.kind == "rp":
+                if not scalar(rm.threshold) or rm.coords2 is not None:
+                    continue
+                items.append((i, centred(rm.coords), float(rm.threshold.scalar),
+                              int(rm.theiler), rm.metric))
+            elif self.kind == "jrp":
+                # each subsystem centred by its own mean, as its own plot is
+                if not all(scalar(th) for th in rm.thresholds):
+                    continue
+                items.append((i, tuple(centred(p.coords) for p in rm.parts),
+                              tuple(float(th.scalar) for th in rm.thresholds),
+                              int(rm.theiler), rm.metric))
+            else:
+                # both trajectories by the mean of the first [DD-110]
+                if not scalar(rm.threshold):
+                    continue
+                offset = np.asarray(rm.coords, dtype=float).mean(axis=0)
+                items.append((i, (centred(rm.coords, offset), centred(rm.coords2, offset)),
+                              float(rm.threshold.scalar), 0, rm.metric))
         # A plot built in double gets the device's mixed precision: the same
         # decisions, faster [DD-125]. One built in single stays single.
         precision = self.build_kwargs.get("precision", "double")
         hists, info = device_histograms(
-            items, device=choice.device,
+            items, device=choice.device, kind=self.kind,
             precision="single" if precision == "single" else "mixed",
             device_memory_gb=get_config().gpu_memory_budget_gb)
         return hists, {**choice.provenance(), **info,

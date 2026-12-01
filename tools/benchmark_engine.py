@@ -7,6 +7,7 @@
     python tools/benchmark_engine.py --quick                 # a smoke run, seconds
     python tools/benchmark_engine.py --engines torch --profile   # where the GPU time goes
     python tools/benchmark_engine.py --engines torch --fusion both   # fused decisions or not
+    python tools/benchmark_engine.py --kinds jrp crp --sizes 1280 2560   # joint and cross plots
 
 Every number in the decision records about speed comes from this script, so it
 measures what an analysis does: many windows of a three-dimensional
@@ -21,6 +22,11 @@ default line floors, the full RQA. For each window size:
   precision, in windows per second;
 * **windowed** (numpy engine only): ``batch_windowed_recurrence(...)``
   ``.metrics(rqa=True)`` over several records, the other way a study calls it.
+
+``--kinds`` chooses the plots: ``rp`` (default), ``jrp`` (a joint plot of a
+phase circle and an amplitude, ``--jrp-dims 2 1``; ``1 1`` for two
+amplitudes) and ``crp`` (a cross plot between the phase circles of two
+trajectories, ``--crp-dim 2``) [DD-128, DD-129].
 
 Two GPUs are measured by running the script twice at once, one device each
 (``--devices cuda:0`` and ``--devices cuda:1``), as a study would run them.
@@ -58,7 +64,7 @@ import numpy as np
 
 import recurra as rc
 
-FIELDS = ["recurra", "engine", "device", "precision", "measurement", "n_points",
+FIELDS = ["recurra", "kind", "engine", "device", "precision", "measurement", "n_points",
           "dim", "windows", "n_jobs", "seconds", "windows_per_s", "threshold_s",
           "plot_and_histogram_s", "peak_device_memory_gb", "batch_size", "fused", "stages",
           "python",
@@ -109,11 +115,42 @@ def windows_of(n: int, count: int) -> np.ndarray:
     return trajectory(n * count, seed=100).reshape(count, n, 3).copy()
 
 
+def _columns(traj: np.ndarray, d: int) -> np.ndarray:
+    """A subsystem of dimension ``d``: the amplitude (1), the phase circle (2)
+    or both (3)."""
+    return {1: traj[..., 2:3], 2: traj[..., 0:2], 3: traj}[d]
+
+
+def batch_input(kind: str, n: int, count: int, jrp_dims, crp_dim: int):
+    """The first argument and the keywords of batch_rqa for one kind of plot."""
+    if kind == "rp":
+        return windows_of(n, count), {}
+    if kind == "jrp":
+        parts = [_columns(trajectory(n * count, seed=100 + k).reshape(count, n, 3), d)
+                 .copy() for k, d in enumerate(jrp_dims)]
+        return parts[0], {"kind": "jrp", "sources": parts[1:]}
+    x = _columns(trajectory(n * count, seed=100).reshape(count, n, 3), crp_dim).copy()
+    y = _columns(trajectory(n * count, seed=300).reshape(count, n, 3), crp_dim).copy()
+    return x, {"kind": "crp", "sources": [y]}
+
+
+def kind_label(kind: str, jrp_dims, crp_dim: int) -> str:
+    if kind == "jrp":
+        return "jrp(" + "+".join(str(d) for d in jrp_dims) + ")"
+    return f"crp(d={crp_dim})" if kind == "crp" else "rp"
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--sizes", type=int, nargs="+", default=[1280, 2560, 5120, 10240],
                    help="points per window")
     p.add_argument("--engines", nargs="+", default=["numpy"], choices=["numpy", "torch"])
+    p.add_argument("--kinds", nargs="+", default=["rp"], choices=["rp", "jrp", "crp"],
+                   help="recurrence, joint or cross plots (default rp)")
+    p.add_argument("--jrp-dims", type=int, nargs="+", default=[2, 1],
+                   help="dimension of each subsystem of a joint plot (1, 2 or 3)")
+    p.add_argument("--crp-dim", type=int, default=2, choices=[1, 2, 3],
+                   help="dimension of the two trajectories of a cross plot")
     p.add_argument("--jobs", type=int, nargs="+", default=None,
                    help="n_jobs for the numpy engine (default: 1 and all physical cores)")
     p.add_argument("--devices", nargs="+", default=["cuda:0"], help="torch devices")
@@ -180,67 +217,76 @@ def main(argv=None) -> int:
         f"{cores} logical cores ({physical} physical), BLAS threads {common['blas_threads']}")
     for n in a.sizes:
         t_th, t_plot = one_window(n)
-        record(engine="numpy", device="cpu", precision="double",
+        record(kind="rp", engine="numpy", device="cpu", precision="double",
                measurement="one_window", n_points=n, windows=1, n_jobs=1,
                seconds=t_th + t_plot, windows_per_s=1.0 / (t_th + t_plot),
                threshold_s=t_th, plot_and_histogram_s=t_plot)
         say(f"N={n:6d}  one window: threshold {t_th:.4f} s, plot + histograms {t_plot:.4f} s")
 
-        if "numpy" in a.engines:
-            for k in jobs:
-                count = a.windows or (8 if a.quick else max(20, 10 * max(jobs)))
-                X = windows_of(n, count)
-                if k > 1:
-                    # start the worker processes first: their start-up is a
-                    # cost of the first batch of a session, not of every one
-                    rc.batch_rqa(X[:k], rng=0, engine="numpy", n_jobs=k)
-                t0 = time.perf_counter()
-                rc.batch_rqa(X, rng=0, engine="numpy", n_jobs=k)
-                s = time.perf_counter() - t0
-                record(engine="numpy", device="cpu", precision="double",
-                       measurement="batch_rqa", n_points=n, windows=count, n_jobs=k,
-                       seconds=s, windows_per_s=count / s)
-                say(f"N={n:6d}  batch_rqa numpy, n_jobs={k:3d}: {count} windows in "
-                    f"{s:8.2f} s, {count / s:9.2f} windows/s")
-        if "torch" in a.engines:
-            fusions = {"on": [True], "off": [False], "both": [True, False]}[a.fusion]
-            for dev in a.devices:
-                for prec in a.precisions:
-                    # double is never fused (DD-127): one measurement is enough
-                    for fuse in (fusions if prec != "double" else fusions[:1]):
-                        rc.set_config(gpu_compile=fuse)
-                        count = a.windows or (8 if a.quick else 200)
-                        X = windows_of(n, count)
-                        rc.batch_rqa(X[:2], rng=0, engine="torch", device=dev,
-                                     precision=prec)                  # warm up, compile
-                        t0 = time.perf_counter()
-                        table = rc.batch_rqa(X, rng=0, engine="torch", device=dev,
-                                             precision=prec)
-                        s = time.perf_counter() - t0
-                        prov = table.attrs["provenance"]
-                        peak = prov.get("peak_device_memory_gb")
-                        batch = prov.get("batch_size", {}).get(n)
-                        fused = prov.get("fused_decisions")
-                        st = prov.get("stage_seconds")
-                        record(engine="torch", device=dev, precision=prec,
-                               measurement="batch_rqa", n_points=n, windows=count,
-                               n_jobs=1, seconds=s, windows_per_s=count / s,
-                               peak_device_memory_gb=peak, batch_size=batch, fused=fused,
-                               stages=";".join(f"{k}={v}" for k, v in st.items())
-                               if st else "")
-                        label = "fused" if fused else "not fused"
-                        say(f"N={n:6d}  batch_rqa torch on {dev}, {prec}, {label}: {count} "
-                            f"windows in {s:8.2f} s, {count / s:9.2f} windows/s "
-                            f"(batches of {batch}, peak {peak} GB)")
-                        if fuse and not fused and prov.get("fused_decisions_failed"):
-                            say("          fusion failed: "
-                                + "; ".join(prov["fused_decisions_failed"]))
-                        if st:
-                            total = sum(st.values()) or 1.0
-                            say("          stages: " + ", ".join(
-                                f"{k} {v:.2f} s ({100 * v / total:.0f}%)"
-                                for k, v in st.items()))
-                    rc.set_config(gpu_compile=True)
+        for kind in a.kinds:
+            label = kind_label(kind, a.jrp_dims, a.crp_dim)
+            dims = ("+".join(str(d) for d in a.jrp_dims) if kind == "jrp"
+                    else a.crp_dim if kind == "crp" else 3)
+            if "numpy" in a.engines:
+                for k in jobs:
+                    count = a.windows or (8 if a.quick else max(20, 10 * max(jobs)))
+                    X, kw = batch_input(kind, n, count, a.jrp_dims, a.crp_dim)
+                    if k > 1:
+                        # start the worker processes first: their start-up is a
+                        # cost of the first batch of a session, not of every one
+                        first, kw0 = batch_input(kind, n, k, a.jrp_dims, a.crp_dim)
+                        rc.batch_rqa(first, rng=0, engine="numpy", n_jobs=k, **kw0)
+                    t0 = time.perf_counter()
+                    rc.batch_rqa(X, rng=0, engine="numpy", n_jobs=k, **kw)
+                    s = time.perf_counter() - t0
+                    record(kind=kind, engine="numpy", device="cpu", precision="double",
+                           measurement="batch_rqa", n_points=n, dim=dims, windows=count,
+                           n_jobs=k, seconds=s, windows_per_s=count / s)
+                    say(f"N={n:6d}  batch_rqa {label} numpy, n_jobs={k:3d}: {count} "
+                        f"windows in {s:8.2f} s, {count / s:9.2f} windows/s")
+            if "torch" in a.engines:
+                fusions = {"on": [True], "off": [False], "both": [True, False]}[a.fusion]
+                for dev in a.devices:
+                    for prec in a.precisions:
+                        # double is never fused (DD-127): one measurement is enough
+                        for fuse in (fusions if prec != "double" else fusions[:1]):
+                            rc.set_config(gpu_compile=fuse)
+                            count = a.windows or (8 if a.quick else 200)
+                            X, kw = batch_input(kind, n, count, a.jrp_dims, a.crp_dim)
+                            first, kw0 = batch_input(kind, n, 2, a.jrp_dims, a.crp_dim)
+                            rc.batch_rqa(first, rng=0, engine="torch", device=dev,
+                                         precision=prec, **kw0)       # warm up, compile
+                            t0 = time.perf_counter()
+                            table = rc.batch_rqa(X, rng=0, engine="torch", device=dev,
+                                                 precision=prec, **kw)
+                            s = time.perf_counter() - t0
+                            prov = table.attrs["provenance"]
+                            peak = prov.get("peak_device_memory_gb")
+                            plan_key = (n, n) if kind == "crp" else n
+                            batch = prov.get("batch_size", {}).get(plan_key)
+                            fused = prov.get("fused_decisions")
+                            st = prov.get("stage_seconds")
+                            record(kind=kind, engine="torch", device=dev, precision=prec,
+                                   measurement="batch_rqa", n_points=n, dim=dims,
+                                   windows=count, n_jobs=1, seconds=s,
+                                   windows_per_s=count / s, peak_device_memory_gb=peak,
+                                   batch_size=batch, fused=fused,
+                                   stages=";".join(f"{k}={v}" for k, v in st.items())
+                                   if st else "")
+                            how = "fused" if fused else "not fused"
+                            say(f"N={n:6d}  batch_rqa {label} torch on {dev}, {prec}, "
+                                f"{how}: {count} windows in {s:8.2f} s, "
+                                f"{count / s:9.2f} windows/s (batches of {batch}, "
+                                f"peak {peak} GB)")
+                            if fuse and not fused and prov.get("fused_decisions_failed"):
+                                say("          fusion failed: "
+                                    + "; ".join(prov["fused_decisions_failed"]))
+                            if st:
+                                total = sum(st.values()) or 1.0
+                                say("          stages: " + ", ".join(
+                                    f"{k} {v:.2f} s ({100 * v / total:.0f}%)"
+                                    for k, v in st.items()))
+                        rc.set_config(gpu_compile=True)
         if "numpy" in a.engines and not a.no_windowed:
             for k in jobs:
                 records = max(k, 2)
@@ -254,7 +300,7 @@ def main(argv=None) -> int:
                 batch.metrics(rqa=True, n_jobs=k, engine="numpy")
                 s = time.perf_counter() - t0
                 total = records * per
-                record(engine="numpy", device="cpu", precision="double",
+                record(kind="rp", engine="numpy", device="cpu", precision="double",
                        measurement="windowed", n_points=n, windows=total, n_jobs=k,
                        seconds=s, windows_per_s=total / s)
                 say(f"N={n:6d}  windowed numpy, n_jobs={k:3d}: {total} windows in "

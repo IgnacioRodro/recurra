@@ -312,14 +312,56 @@ def diagonal_profile(rm, *, max_offset: int | None = None,
                 counts[k + k_max] += int(seg.sum())
                 totals[k + k_max] += seg.size
 
+    return profile_frame(counts, totals, fs=rm.fs)
+
+
+def diagonal_cells(n: int, m: int, k_max: int) -> np.ndarray:
+    """Cells on each diagonal ``k = j - i`` of an ``n x m`` plot, ``|k| <= k_max``."""
+    k = np.arange(-k_max, k_max + 1, dtype=np.int64)
+    return np.maximum(0, np.minimum(n, m - k) - np.maximum(0, -k))
+
+
+def profile_frame(counts: np.ndarray, totals: np.ndarray, *, fs: float) -> pd.DataFrame:
+    """The diagonal profile from recurrent and total cells per offset,
+    ``-k_max .. k_max``. Shared by :func:`diagonal_profile` and the batch
+    engines, so the same counts give the same numbers [DD-129]."""
+    k_max = (len(counts) - 1) // 2
     with np.errstate(invalid="ignore", divide="ignore"):
         density = np.where(totals > 0, counts / totals, np.nan)
     offsets = np.arange(-k_max, k_max + 1)
     return pd.DataFrame({
         "offset": offsets,
-        "lag_s": offsets / rm.fs if rm.fs else np.nan,
+        "lag_s": offsets / fs if fs else np.nan,
         "density": density, "n_cells": totals,
     })
+
+
+def profile_summary(prof: pd.DataFrame, *, fs: float) -> dict[str, float]:
+    """Peak and asymmetry of a diagonal profile, as :func:`crqa` reports them.
+
+    The peak is the offset ``k = j - i`` of the densest diagonal among those
+    with more than ten cells: positive when the second trajectory repeats the
+    first ``k`` samples later, that is when the first leads. The asymmetry is
+    ``(above - below) / (above + below)`` of the summed densities at positive
+    and negative offsets.
+    """
+    d = prof["density"].to_numpy(dtype=float)
+    offsets = prof["offset"].to_numpy()
+    ok = np.isfinite(d) & (prof["n_cells"].to_numpy() > 10)
+
+    if ok.any():
+        peak = int(offsets[ok][np.argmax(d[ok])])
+        pos = float(np.nansum(d[ok & (offsets > 0)]))
+        neg = float(np.nansum(d[ok & (offsets < 0)]))
+        asym = (pos - neg) / (pos + neg) if (pos + neg) > 0 else 0.0
+    else:
+        peak, asym = 0, float("nan")
+    return {
+        "peak_offset": peak,
+        "peak_lag_s": peak / fs if fs else np.nan,
+        "peak_density": float(np.nanmax(d[ok])) if ok.any() else np.nan,
+        "profile_asymmetry": asym,
+    }
 
 
 def crqa(rm, *, l_min: int = 8, v_min: int = 8, w_min: int = 2,
@@ -334,23 +376,6 @@ def crqa(rm, *, l_min: int = 8, v_min: int = 8, w_min: int = 2,
     values, hist = rqa(rm, l_min=l_min, v_min=v_min, w_min=w_min,
                        denominator=denominator, return_histogram=True, **kwargs)
     prof = diagonal_profile(rm, max_offset=max_offset)
-    d = prof["density"].to_numpy(dtype=float)
-    offsets = prof["offset"].to_numpy()
-    ok = np.isfinite(d) & (prof["n_cells"].to_numpy() > 10)
-
-    if ok.any():
-        peak = int(offsets[ok][np.argmax(d[ok])])
-        pos = float(np.nansum(d[ok & (offsets > 0)]))
-        neg = float(np.nansum(d[ok & (offsets < 0)]))
-        asym = (pos - neg) / (pos + neg) if (pos + neg) > 0 else 0.0
-    else:
-        peak, asym = 0, float("nan")
-
     values = dict(values)
-    values.update({
-        "peak_offset": peak,
-        "peak_lag_s": peak / rm.fs if rm.fs else np.nan,
-        "peak_density": float(np.nanmax(d[ok])) if ok.any() else np.nan,
-        "profile_asymmetry": asym,
-    })
+    values.update(profile_summary(prof, fs=rm.fs))
     return pd.DataFrame([values]) if as_frame else values

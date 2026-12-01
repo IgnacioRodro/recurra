@@ -444,4 +444,5 @@ CPU cores, which is what `engine="auto"` uses (`AUTO_MIN_POINTS`). With
 worth optimising; it waits for the device at every stage, so it runs a little
 slower than without it. With `--fusion both`, each GPU measurement is made
 with the fused decisions and without them, to show what the fusion is worth on
-the card.
+the card. `--kinds rp jrp crp` measures joint and cross plots as well
+(`--jrp-dims 2 1` and `--crp-dim 2` by default).

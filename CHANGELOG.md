@@ -4,9 +4,36 @@ All notable changes to this project. Language policy: English throughout [DD-30]
 
 ## [0.27.0.dev0] — unreleased
 
-Development after 0.26.0. Planned: cross and joint recurrence plots, FAN and
-per-block thresholds and the thresholds of `windowed_recurrence` on the GPU;
-two GPUs from one call; the user guide.
+Development after 0.26.0. Still planned: FAN and per-block thresholds and the
+thresholds of `windowed_recurrence` on the GPU; two GPUs from one call; the
+user guide.
+
+**New: joint and cross plots in batches, on the CPU or a GPU** (DD-128, DD-129)
+
+- `batch_rqa(windows, kind="jrp", sources=[...])`: the joint recurrence plots
+  of two or more subsystems with the same number of points and any
+  dimensions, each with its own threshold. Each row is what
+  `joint_recurrence_plot` gives with the same seed, with
+  `epsilon_subsystem_k`, `achieved_rr_subsystem_k`, `rr_subsystem_k` (each
+  subsystem's own rate), `independence_ratio` and the RQA of the joint plot.
+  A fixed `epsilon` may be one per subsystem.
+- `batch_rqa(x, kind="crp", sources=[y])`: cross recurrence plots of two
+  trajectories in the same space, of any lengths, with no Theiler window. Each
+  row is `cross_recurrence_plot` with the same seed; `profile=True` adds the
+  peak offset, lag and density and the asymmetry of the diagonal profile, as
+  `crqa` reports them.
+- On a GPU both give the reference's numbers, count for count, in double and
+  mixed precision: a joint plot is decided subsystem by subsystem, each with
+  its own band near epsilon, and searched as one symmetric plot; a cross
+  plot is decided twice, once each way, so its columns are found as rows.
+- `metrics()` of windowed joint and cross analyses runs on the GPU too.
+- `batch_rqa`'s `theiler` defaults to `None`: 1 for recurrence and joint
+  plots, as before, and refused for a cross plot, which has none. No number
+  changes.
+- `sample_cross_indices` (the pairs a cross threshold measures, split from
+  `sample_cross_distances` with the same use of the generator), and the
+  diagonal profile's summary shared by `crqa` and the batches.
+- `tools/benchmark_engine.py --kinds rp jrp crp` measures the three.
 
 **Corrections to the 0.26.0 notes**
 

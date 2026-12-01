@@ -38,7 +38,7 @@ python examples/run_all.py        # 54 figures, 45 tables, 3 run reports
 | 4 | `test_comparability.py` | Comparability and groups | DD-42, DD-43, DD-44 | 29 |
 | 5 | `test_docs.py` | The living documents | DD-45 | 19 |
 | 6 | `test_dynamics.py` | test_dynamics.py |  | 63 |
-| 7 | `test_engine.py` | test_engine.py |  | 28 |
+| 7 | `test_engine.py` | test_engine.py |  | 51 |
 | 8 | `test_export.py` | CSV export | DD-10 | 4 |
 | 9 | `test_images.py` | test_images.py |  | 16 |
 | 10 | `test_ingest.py` | Ingestion | DD-08, DD-06 | 12 |
@@ -57,7 +57,7 @@ python examples/run_all.py        # 54 figures, 45 tables, 3 run reports
 | 23 | `test_validation.py` | test_validation.py |  | 26 |
 | 24 | `test_viz.py` | Figures | DD-27, DD-30, DD-31, DD-38, DD-49..52 | 41 |
 | 25 | `test_windowed.py` | Windowed analysis | DD-39, DD-40, DD-41 | 49 |
-| | | | **total** | **562 functions** |
+| | | | **total** | **585 functions** |
 
 Parametrised tests expand to more cases; run `pytest -q` for the count.
 
@@ -279,6 +279,29 @@ Decisions: DD-45
 | `test_gpu_compile_false_skips_the_attempt` | Gpu compile false skips the attempt. |
 | `test_fused_decisions_equal_the_reference` _(×3)_ | Compiled on the CPU (C++ instead of GPU kernels; tens of seconds the first time). Mixed precision: the fused float32 pass may round otherwise in the last bit, and every cell where that could matter... |
 | `test_cuda_fused_and_plain_decisions_agree` _(×3)_ | On the GPU the float32 decisions run fused; they must give the plain path's tables and histograms, and the fusion must actually have run. |
+| `test_each_joint_row_is_the_joint_plot_path` | kind='jrp' on the reference engine is joint_recurrence_plot itself: thresholds, histograms, each subsystem's rate and the ratio. |
+| `test_each_cross_row_is_the_cross_plot_path_and_crqa` | kind='crp' with profile=True is cross_recurrence_plot plus crqa, also for trajectories of different lengths. |
+| `test_fixed_epsilons_per_subsystem_and_for_a_cross_plot` | Fixed epsilons per subsystem and for a cross plot. |
+| `test_joint_and_cross_inputs_are_checked` | Joint and cross inputs are checked. |
+| `test_a_generator_gives_every_subsystem_the_same_drawn_seed` | With a generator, one integer per window length, shared by every subsystem: each row is joint_recurrence_plot with that integer [DD-128]. |
+| `test_torch_joint_plots_equal_the_reference` _(×3)_ | Each part decided with its own epsilon, dimension and band; the AND searched as one symmetric plot [DD-128]. Whole plots and bands of 3 rows. |
+| `test_torch_joint_plots_equal_the_reference_for_every_metric` _(×2)_ | Torch joint plots equal the reference for every metric. |
+| `test_torch_cross_plots_equal_the_reference` _(×3)_ | Two passes: x against y for the right diagonals, y against x for the columns and the left diagonals [DD-129]. Whole plots and bands of 3 rows; the profile columns too. |
+| `test_torch_cross_plots_equal_the_reference_for_every_metric` _(×3)_ | Torch cross plots equal the reference for every metric. |
+| `test_batch_size_and_bands_change_nothing_for_joint_and_cross_plots` | Batch size and bands change nothing for joint and cross plots. |
+| `test_each_subsystem_gets_its_own_band_near_epsilon` _(×3)_ | Mixed precision with one subsystem 4000 units wide and the others of order one: a band shared from a narrow part would leave float32 decisions of the wide part unchecked. Mixed equals double, cell ... |
+| `test_single_precision_joint_and_cross_plots_stay_close` | Single precision joint and cross plots stay close. |
+| `test_a_cross_plot_of_a_trajectory_with_itself_is_its_recurrence_plot` _(×2)_ | At the same epsilon and with no Theiler window, CR(x, x) = R(x). |
+| `test_a_delayed_copy_puts_a_full_diagonal_at_the_delay` _(×2)_ | y_j = x_(j - 9): every cell (i, i + 9) is a distance of exactly zero, so diagonal +9 is one line of N - 9 cells and the profile peaks there, with density 1: x leads by 9 samples. |
+| `test_independent_subsystems_have_a_ratio_near_one` _(×2)_ | Two independent noises recur independently: the ratio sits near its base, which DD-54 measured at 0.983 +- 0.053 with 400 points. |
+| `test_coupling_raises_the_independence_ratio_on_both_engines` | An amplitude that follows the phase recurs when the phase does: the ratio grows with the coupling, and the device gives the reference's. |
+| `test_windowed_joint_and_cross_metrics_on_the_device` _(×2)_ | Path 2: metrics() of a windowed joint or cross analysis sends every window to the device and returns the CPU's table, rates and ratio included [DD-128, DD-129]. |
+| `test_torch_joint_battery` _(×3)_ | The battery of the request (sizes, dimensions, Theiler windows up to 30, wider than a band of 7 rows), in mixed precision. |
+| `test_torch_cross_battery` _(×4)_ | Torch cross battery. |
+| `test_cuda_joint_plots_equal_the_reference` _(×2)_ | Cuda joint plots equal the reference. |
+| `test_cuda_cross_plots_equal_the_reference` _(×2)_ | Cuda cross plots equal the reference. |
+| `test_cuda_joint_and_cross_plots_are_deterministic_and_card_independent` | Cuda joint and cross plots are deterministic and card independent. |
+| `test_cuda_windowed_joint_and_cross_metrics` _(×2)_ | Cuda windowed joint and cross metrics. |
 
 ## 8. `test_export.py` — CSV export
 

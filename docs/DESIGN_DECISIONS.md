@@ -135,6 +135,8 @@ Status: `accepted` · `provisional` · `revised` · `rejected`
 | [DD-125](#dd-125) | **Two engines, one answer: the torch engine and `engine="auto"`** | accepted, validated on CUDA | F17 |
 | [DD-126](#dd-126) | **By default a batch uses every physical core** | accepted | F17 |
 | [DD-127](#dd-127) | **The device searches lines using the symmetry of the plot, and fuses its float32 decisions** | accepted, measured on CUDA | F17 |
+| [DD-128](#dd-128) | **Joint recurrence plots in batches and on the device** | accepted (CUDA measurement pending) | F17 |
+| [DD-129](#dd-129) | **Cross recurrence plots in batches and on the device, in two passes** | accepted (CUDA measurement pending) | F17 |
 
 ---
 
@@ -5324,3 +5326,169 @@ metric and dimension compiles the kernel (seconds to a minute; cached on
 disk). The CPU engine of [DD-124] keeps its column search: its plots come
 from the norm expansion of [DD-33], which is not guaranteed symmetric to the
 last bit, so the same change there would need its own decision.
+
+---
+
+<a id="dd-128"></a>
+## DD-128 · Joint recurrence plots in batches and on the device
+
+**Status:** accepted (0.27.0); the speed on CUDA is to be measured. Extends
+[DD-125] and [DD-127]; changes no existing result.
+
+**Context.** The joint plot of [DD-20] -- subsystems with the same time base
+and any dimensions, each with its own threshold at its own rate -- existed
+only on the reference path, one plot at a time. A study measuring
+phase-amplitude and amplitude-amplitude coupling by joint recurrence over
+millions of windows needs it in batches, on the GPU when there is one, with
+the numbers of the reference.
+
+**Decision.**
+
+1. **One function, an option.** `batch_rqa(windows, kind="jrp",
+   sources=[...])`, as `windowed_recurrence(kind=..., sources=...)` already
+   takes joint and cross plots: the first subsystem in `windows`, the others
+   in `sources` (or all of them as a sequence), each a `(B, N, d_k)` array or
+   a list of windows. Two or more subsystems, as in the reference.
+2. **Each row is `joint_recurrence_plot`.** With an integer seed, every
+   subsystem gets that seed, as `joint_recurrence_plot(..., rng=seed)` gives
+   it, so each subsystem's threshold uses the pairs of its own recurrence
+   plot. With a generator, one integer per window length is drawn and shared
+   by every subsystem (the reference draws from a generator subsystem by
+   subsystem, which a batch cannot reproduce). `target_rr` is common, as in
+   the reference; a fixed `epsilon` may be one number or one per subsystem.
+   `combine` is not an option of the batch: for 0/1 plots the product and the
+   AND are the same matrix, which is what the reference computes for both.
+3. **Columns.** The names of the windowed joint tables: `epsilon_subsystem_k`
+   and `achieved_rr_subsystem_k` (the threshold and its rate on its sample),
+   `rr_subsystem_k` (the subsystem's own plot, over the cells outside the
+   Theiler band) and `independence_ratio` (the joint rate over the product of
+   those rates, [DD-54]); then the RQA of the joint plot, whose `RR` is the
+   joint rate. The rates are returned, not only the ratio, so the bias of
+   [DD-54] can be studied.
+4. **On the device, part by part.** For each band of rows every subsystem is
+   decided with its own epsilon, its own fused kernel (one per metric and
+   dimension, [DD-127]) and, in mixed precision, its own band of cells near
+   epsilon recomputed in float64 -- the band of [DD-125], from that
+   subsystem's own reach and epsilon. Its recurrent cells are counted (its
+   rate) and the joint band is the AND. A joint decision can only differ from
+   the double one where a subsystem's does, so mixed reproduces the double
+   joint plot. Each subsystem is centred by its own mean, as its own plot is
+   in the reference ([DD-110]).
+5. **Lines as for a recurrence plot.** Every subsystem's plot is symmetric to
+   the last bit ([DD-127]), so their AND is, and the search of DD-127 holds
+   unchanged: vertical and white vertical lines along the rows, diagonals of
+   the upper half counted twice. The Theiler band is the same for every
+   subsystem, applied as each is decided.
+6. **Memory.** The planner counts `PART_BYTES` (4 bytes per cell) for every
+   subsystem beyond the first, whose band is alive while the next is decided.
+7. **Path 2.** `metrics()` of a windowed joint analysis sends every window
+   with scalar thresholds to the device too, with the thresholds estimated
+   when the windows were built, and takes the subsystems' rates from the
+   device's counts instead of walking their plots again.
+8. **`engine="auto"`** uses the threshold measured for recurrence plots
+   (`AUTO_MIN_POINTS`, 128 points), until joint plots are measured on their
+   own.
+
+**Alternatives rejected.** *A separate function `batch_joint_rqa`*: a second
+name for the same idea, against [DD-118]; the windowed functions already
+take the kind as an option. *One band near epsilon for every subsystem*: a
+subsystem whose points reach far from its centre needs a wider band than the
+others, and a shared one would leave some of its float32 decisions
+unchecked. *Per-subsystem RQA in the same pass*: each would need its own line
+search, which is the cost of a second batch.
+
+**Verified** (PyTorch on the CPU, against the reference engine). Histograms
+count for count, epsilons bit for bit, every subsystem's rate and the ratio
+equal, for subsystems of dimensions (2, 1), (1, 1) and (3, 2), Theiler
+windows 0, 1, 2, 5 and 30, 37, 211, 601 and 1280 points, the three metrics,
+double and mixed precision, whole plots and bands of 3 and 7 rows, batches
+of 1, 2 and 3 windows; two independent noises give a ratio near 1, and a
+coupled amplitude raises it, on both engines; path 2 equal to its CPU table.
+Deliberate errors, each run against the tests: the Theiler band applied to
+one subsystem only made 13 tests fail; one band near epsilon shared by every
+subsystem, 4 (two subsystems of order one and one 4000 units wide, in mixed
+precision). Tests: `tests/test_engine.py`; the `cuda` ones run where a GPU
+is.
+
+**Consequences.** No existing result changes. `batch_rqa`'s `theiler` now
+defaults to `None`, which is 1 for recurrence and joint plots as before (see
+[DD-129] for why).
+
+---
+
+<a id="dd-129"></a>
+## DD-129 · Cross recurrence plots in batches and on the device, in two passes
+
+**Status:** accepted (0.27.0); the speed on CUDA is to be measured. Extends
+[DD-125] and [DD-127]; changes no existing result.
+
+**Context.** The cross plot compares two trajectories in one space: the
+second, at instant `j`, near the first at instant `i`. It is rectangular and
+not symmetric, and its asymmetry about the line of identity is what carries
+lag and direction. It existed only on the reference path. The search of
+[DD-127] rests on symmetry, so a cross plot needs its own.
+
+**Decision.**
+
+1. **The option.** `batch_rqa(x, kind="crp", sources=[y])`, the trajectories
+   of any lengths and the same dimension. Each row is
+   `cross_recurrence_plot(x, y, rng=seed)`: one threshold, from the pairs of
+   `sample_cross_indices` (the index part of `sample_cross_distances`, split
+   from it with the same use of the generator, checked by a fingerprint of
+   120 thresholds before and after).
+2. **No Theiler window.** The two trajectories are different systems, so
+   index proximity carries no autocorrelation to exclude ([DD-32]), and the
+   line `i = j` counts like any other. `batch_rqa`'s `theiler` therefore
+   defaults to `None` -- 1 for recurrence and joint plots, as before -- and a
+   cross plot refuses an explicit one rather than ignore it.
+3. **Centring.** As the reference ([DD-110]): both trajectories by the mean
+   of the first, so the distances between them do not move.
+4. **Two passes on the device.** Cell `(j, i)` of the transposed plot -- the
+   cross plot of `y` against `x` -- is decided from the same numbers by the
+   same operations as cell `(i, j)`: a difference changes sign exactly, and
+   its square or absolute value does not. So the plot is decided twice:
+   - bands of rows of `x` against all of `y`: the recurrent cells and the
+     diagonals `k = j - i >= 0`, the main one included, carried between
+     bands;
+   - bands of rows of `y` against all of `x`: its rows are the columns of the
+     cross plot, so the vertical and white vertical lines are the runs along
+     its rows, in one band each, with no transposed copy and nothing carried;
+     its upper diagonals `k' >= 1` are the diagonals `-k'` of the cross plot.
+   Every cell is decided twice; every diagonal is searched exactly once.
+   With no Theiler band, no white run is dropped; runs touching the start or
+   end of a record are kept, as in the reference ([DD-57]).
+5. **The profile, on request.** `profile=True` adds what `crqa` adds: the
+   offset `k = j - i` and lag of the densest diagonal among those with more
+   than ten cells (positive when `y` repeats `x` later, so `x` leads), its
+   density, and the asymmetry of the summed densities at positive and
+   negative offsets. The device sums the recurrent cells of each diagonal in
+   the same passes; `profile_frame` and `profile_summary` are shared with
+   `diagonal_profile` and `crqa`, so the same counts give the same numbers.
+   The lag uses the sampling rate of a `StateSpace` (1 for arrays).
+6. **Path 2.** `metrics()` of a windowed cross analysis sends its windows to
+   the device as well.
+7. **`engine="auto"`** inherits `AUTO_MIN_POINTS` from recurrence plots, on
+   the shorter trajectory, until cross plots are measured.
+
+**Alternatives rejected.** *Carrying vertical runs from band to band*, as the
+engine did before [DD-127]: a transposed copy of every band and a carry for
+the white runs, against one more decision of each cell; the two-pass search
+reuses code already validated. *Rejecting trajectories of different lengths*:
+the reference takes them, and the passes handle them at no cost. *Ignoring a
+Theiler window passed for a cross plot*: a silent simplification (P3).
+
+**Verified** (PyTorch on the CPU, against the reference engine). Histograms
+count for count, epsilon bit for bit and the profile columns equal, for
+dimensions 1, 2 and 3, sizes 37 x 37, 211 x 211, 211 x 157, 157 x 211,
+1157 x 1157 and 1280 x 1280, the three metrics, double and mixed precision,
+whole plots and bands of 3 and 7 rows, batches of 1, 2 and 3; a trajectory
+against itself equals its recurrence plot with no Theiler window; a copy
+delayed by 9 samples gives a full diagonal at +9, where the profile peaks
+with density 1; path 2 equal to its CPU table. Deliberate errors: diagonals
+on one side only made 18 tests fail; each trajectory centred by its own mean,
+16; the main diagonal counted twice, 15. Tests: `tests/test_engine.py`.
+
+**Consequences.** No existing result changes. A cross plot costs about one
+more decision of each cell than a recurrence plot of the same size; the
+CUDA measurement will say how much that is in time.
+

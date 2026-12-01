@@ -1310,3 +1310,16 @@ _bw = np.stack([np.asarray(SS.weighted_coords)[k * _bn:(k + 1) * _bn] for k in r
 _bt = rc.batch_rqa(_bw, target_rr=0.05, rng=0, l_min=2, v_min=2)
 print(_bt[["window", "epsilon", "RR", "DET", "LAM"]].round(4).to_string(index=False))
 print("engine:", _bt.attrs["provenance"]["engine"], "on", _bt.attrs["provenance"]["device"])
+
+# %% 109 -- joint and cross plots in the same call [DD-128, DD-129]
+# joint: the phase circle and the amplitude, each with its own threshold;
+# cross: the phase circle against itself 5 samples later, with its profile
+_bphase, _bamp = _bw[:, :, :2].copy(), _bw[:, :, 2:].copy()
+_bj = rc.batch_rqa(_bphase, kind="jrp", sources=[_bamp], target_rr=0.05, rng=0,
+                   l_min=2, v_min=2)
+print(_bj[["window", "rr_subsystem_0", "rr_subsystem_1", "RR",
+           "independence_ratio", "DET"]].round(4).to_string(index=False))
+_bc = rc.batch_rqa(_bphase, kind="crp", sources=[np.roll(_bphase, 5, axis=1)],
+                   target_rr=0.05, rng=0, l_min=2, v_min=2, profile=True)
+print(_bc[["window", "DET", "peak_offset", "profile_asymmetry"]].round(4)
+      .to_string(index=False))

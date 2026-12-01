@@ -110,6 +110,28 @@ def sample_pair_distances(X: np.ndarray, *, n_samples: int = 200_000,
     return pairwise_rows(X, i, j, metric=metric)
 
 
+def sample_cross_indices(n1: int, n2: int, *, n_samples: int = 200_000,
+                         rng: SeedLike = None) -> tuple[np.ndarray, np.ndarray]:
+    """The pairs ``(i, j)``, one index in each trajectory, that a cross
+    threshold measures.
+
+    Split from :func:`sample_cross_distances` with the same use of ``rng``, so
+    that another engine can measure exactly the same pairs [DD-129]. When the
+    two trajectories have no more pairs than ``n_samples``, every pair is
+    taken once, in row-major order [DD-122].
+    """
+    rng = resolve_rng(rng)
+    if n1 < 1 or n2 < 1:
+        return np.array([], dtype=np.int64), np.array([], dtype=np.int64)
+    if n1 * n2 <= n_samples:
+        i, j = np.divmod(np.arange(n1 * n2, dtype=np.int64), n2)
+        return i, j
+    k = int(n_samples)
+    i = rng.integers(0, n1, size=k)
+    j = rng.integers(0, n2, size=k)
+    return i, j
+
+
 def sample_cross_distances(X1: np.ndarray, X2: np.ndarray, *,
                            n_samples: int = 200_000, rng: SeedLike = None,
                            metric: str = "euclidean") -> np.ndarray:
@@ -121,7 +143,6 @@ def sample_cross_distances(X1: np.ndarray, X2: np.ndarray, *,
     """
     from ..recurrence.distance import pairwise_cross_rows
 
-    rng = resolve_rng(rng)
     X1 = as_points(X1, name="sample_cross_distances", warn=False)  # [DD-123]
     X2 = as_points(X2, name="sample_cross_distances", warn=False)
     if X1.shape[1] != X2.shape[1]:
@@ -129,16 +150,9 @@ def sample_cross_distances(X1: np.ndarray, X2: np.ndarray, *,
             f"cross sampling needs equal dimensionality, got {X1.shape[1]} and "
             f"{X2.shape[1]}. Both trajectories must live in the same space."
         )
-    n1, n2 = X1.shape[0], X2.shape[0]
-    if n1 < 1 or n2 < 1:
+    i, j = sample_cross_indices(X1.shape[0], X2.shape[0], n_samples=n_samples, rng=rng)
+    if not i.size:
         return np.array([], dtype=float)
-    if n1 * n2 <= n_samples:
-        # Every pair once, as for a single trajectory [DD-122].
-        i, j = np.divmod(np.arange(n1 * n2, dtype=np.int64), n2)
-        return pairwise_cross_rows(X1, X2, i, j, metric=metric)
-    k = int(n_samples)
-    i = rng.integers(0, n1, size=k)
-    j = rng.integers(0, n2, size=k)
     return pairwise_cross_rows(X1, X2, i, j, metric=metric)
 
 
