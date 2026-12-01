@@ -410,9 +410,9 @@ numbers rather than run out of memory.
 float32 decisions into one GPU kernel with `torch.compile` [DD-127], which
 takes from a few seconds to a minute the first time a metric and dimension are
 used in a process. PyTorch keeps what it compiled on disk, but every new
-process pays most of it again: on an RTX 3090 the first joint plot of a
-process took 8 to 12 s even after another process had compiled the same
-kernels [DD-128]. Later calls in the same process do not pay it, whatever
+process pays most of it again: on an RTX 3090 the first call of a process
+took about 9 s for a recurrence plot and 8 to 12 s for a joint plot, even
+after another process had compiled the same kernels [DD-128]. Later calls in the same process do not pay it, whatever
 their batch size or window length, so start one process per GPU and give it
 many windows. The Linux builds of PyTorch include
 the compiler it needs (Triton). Where it is missing or fails, the engine says

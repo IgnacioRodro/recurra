@@ -164,7 +164,9 @@ def main(argv=None) -> int:
                         "at least 20, and 200 on a GPU)")
     p.add_argument("--no-windowed", action="store_true",
                    help="skip the batch_windowed_recurrence measurement")
-    p.add_argument("--out", default="benchmark_engine.csv", help="CSV file to write")
+    p.add_argument("--out", default="benchmark_engine.csv",
+                   help="CSV file to write (.csv is added if the name lacks it); "
+                        "the text output goes next to it, with .txt")
     p.add_argument("--fusion", choices=["on", "off", "both"], default="on",
                    help="torch engine: fused float32 decisions (default on), off, or both")
     p.add_argument("--profile", action="store_true",
@@ -197,6 +199,8 @@ def main(argv=None) -> int:
         torch_rqa.PROFILE = True
 
     out = pathlib.Path(a.out)
+    if out.suffix.lower() != ".csv":        # "run_0.27.0" would end in ".0"
+        out = out.with_name(out.name + ".csv")
     txt = out.with_suffix(".txt")
     fh = out.open("w", newline="", encoding="utf-8")
     writer = csv.DictWriter(fh, fieldnames=FIELDS)

@@ -1,0 +1,26 @@
+# GPU benchmark of recurrence plots, recurra 0.27.0 release
+
+Machine: compute300, as in gpu_rtx3090_0.27.0_release_jrp_crp.txt. Measured on
+2026-12-01 in a new process, with main at 0.28.0.dev0, whose engine is the code
+of the v0.27.0 tag (only the version and the documentation had changed). 200
+windows per size, d = 3, 8 GB budget. Run: --kinds rp --engines torch
+--devices cuda:0 --precisions mixed --sizes 1280 2560 --no-windowed.
+
+Against 0.26.0 (gpu_rtx3090_0.26.0_release.txt): 1000.85 and 450.32 windows per
+second then, 1000.03 and 440.76 now. The reorganisation of the engine for joint
+and cross plots in 0.27 cost the recurrence plot nothing. An earlier
+measurement of 0.27.0.dev0 (912 windows per second at 1280 points) was taken
+with the old two-window warm-up.
+
+The output was named without .csv, so the tool wrote the CSV without an
+extension and the text as recurra_0.27.txt; both were renamed afterwards, and
+the tool now adds .csv itself.
+
+recurra 0.28.0.dev0, numpy 2.5.5, torch 2.14.1+cu130, 40 logical cores (20 physical), BLAS threads 1
+N=  1280  one window: threshold 0.0184 s, plot + histograms 0.0287 s
+N=  1280  batch_rqa rp torch on cuda:0, mixed, fused: 200 windows in     0.20 s,   1000.03 windows/s (batches of 200, peak 3.3 GB)
+          first call 9.06 s; then 163 windows at 1030.81 windows/s
+N=  2560  one window: threshold 0.0139 s, plot + histograms 0.1215 s
+N=  2560  batch_rqa rp torch on cuda:0, mixed, fused: 200 windows in     0.45 s,    440.76 windows/s (batches of 50, peak 3.29 GB)
+          first call 0.47 s; then 163 windows at 439.02 windows/s
+written: recurra_0.27.0_bench_rp.csv and recurra_0.27.0_bench_rp.txt (after renaming)

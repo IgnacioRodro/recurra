@@ -14,6 +14,14 @@ user guide.
   `docs/INSTALL.md` now say what the first call of a process costs: 8 to 12 s
   for the first joint plot, paid again by every new process even when another
   one has compiled the same kernels, and not again within the process.
+- The recurrence plot measured again on the 0.27.0 engine: 1000 and 441
+  windows per second at 1280 and 2560 points, the speeds of 0.26.0, and about
+  9 s for the first call of a process
+  (`docs/data/benchmarks/gpu_rtx3090_0.27.0_release_rp.txt`).
+- `tools/benchmark_engine.py --out` adds `.csv` when the name lacks it. A name
+  with dots and no extension, such as `run_0.27.0_rp`, was read as ending in
+  the extension `.0_rp`: the CSV was written without one and the text output
+  as `run_0.27.txt`.
 
 ## [0.27.0] — 2026-12-01
 

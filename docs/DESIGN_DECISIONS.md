@@ -5447,7 +5447,11 @@ took 9 s; 0.7 to 1.2 s for the first cross plot of a process that had already
 compiled them. Every new process paid it again, also after another process
 had compiled the same kernels: what PyTorch keeps on disk does not remove it.
 It did not come back when the batch size changed (200 to 163 windows) or the
-window length did (1280 to 2560 points). Both cards measuring at once ran
+window length did (1280 to 2560 points). A recurrence plot measured alone in
+a new process (`docs/data/benchmarks/gpu_rtx3090_0.27.0_release_rp.txt`) paid
+9 s on its first call too, then ran at 1000 and 441 windows per second at 1280
+and 2560 points, the speeds of 0.26.0: reorganising the engine for joint and
+cross plots cost the recurrence plot nothing. Both cards measuring at once ran
 at 91 to 100 % of their speed alone. The twenty CPU cores varied more between
 runs of the same day than the device did: 47 and 76 windows per second for
 joint plots of 1280 points, 149 and 200 for cross plots.
