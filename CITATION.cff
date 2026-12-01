@@ -9,8 +9,8 @@ authors:
   - family-names: "Ortiz Garcia"
     given-names: "Andres"
 license: MIT
-version: "0.26.0"
-date-released: "2026-11-26"
+version: "0.27.0"
+date-released: "2026-12-01"
 repository-code: "https://github.com/IgnacioRodro/recurra"
 keywords:
   - recurrence plot

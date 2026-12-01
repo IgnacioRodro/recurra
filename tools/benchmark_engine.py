@@ -19,7 +19,10 @@ default line floors, the full RQA. For each window size:
   histograms;
 * **batch_rqa** on every engine asked for: the numpy engine with each
   ``n_jobs`` (worker processes), the torch engine on each device and in each
-  precision, in windows per second;
+  precision, in windows per second. On the device the timed call is made
+  once untimed first (compiling and tuning kernels for new shapes is a cost
+  of a session's first call), and a batch of another size follows, to show
+  whether any of that cost comes back;
 * **windowed** (numpy engine only): ``batch_windowed_recurrence(...)``
   ``.metrics(rqa=True)`` over several records, the other way a study calls it.
 
@@ -253,13 +256,25 @@ def main(argv=None) -> int:
                             rc.set_config(gpu_compile=fuse)
                             count = a.windows or (8 if a.quick else 200)
                             X, kw = batch_input(kind, n, count, a.jrp_dims, a.crp_dim)
-                            first, kw0 = batch_input(kind, n, 2, a.jrp_dims, a.crp_dim)
-                            rc.batch_rqa(first, rng=0, engine="torch", device=dev,
-                                         precision=prec, **kw0)       # warm up, compile
+                            # warm up with the very call that is timed: compiling
+                            # and tuning the kernels for these shapes is a cost
+                            # of the first call of a session, not of every one
+                            t0 = time.perf_counter()
+                            rc.batch_rqa(X, rng=0, engine="torch", device=dev,
+                                         precision=prec, **kw)
+                            first_s = time.perf_counter() - t0
                             t0 = time.perf_counter()
                             table = rc.batch_rqa(X, rng=0, engine="torch", device=dev,
                                                  precision=prec, **kw)
                             s = time.perf_counter() - t0
+                            # then a batch of another size: does any of that
+                            # cost come back when the shapes change?
+                            other = max(1, count - 37)
+                            Xo, kwo = batch_input(kind, n, other, a.jrp_dims, a.crp_dim)
+                            t0 = time.perf_counter()
+                            rc.batch_rqa(Xo, rng=0, engine="torch", device=dev,
+                                         precision=prec, **kwo)
+                            other_s = time.perf_counter() - t0
                             prov = table.attrs["provenance"]
                             peak = prov.get("peak_device_memory_gb")
                             plan_key = (n, n) if kind == "crp" else n
@@ -278,6 +293,8 @@ def main(argv=None) -> int:
                                 f"{how}: {count} windows in {s:8.2f} s, "
                                 f"{count / s:9.2f} windows/s (batches of {batch}, "
                                 f"peak {peak} GB)")
+                            say(f"          first call {first_s:.2f} s; then {other} "
+                                f"windows at {other / other_s:.2f} windows/s")
                             if fuse and not fused and prov.get("fused_decisions_failed"):
                                 say("          fusion failed: "
                                     + "; ".join(prov["fused_decisions_failed"]))

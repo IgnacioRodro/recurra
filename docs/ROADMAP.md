@@ -8,8 +8,9 @@ before a public release. Decisions referenced by ID live in
 [`DESIGN_DECISIONS.md`](DESIGN_DECISIONS.md); the module map and the status of
 every module live in [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
-State at the 0.26.0 release: every phase except F11 and F12 implemented and
-tested, and recurrence plots computed on a GPU when there is one (the test count lives in [`ARCHITECTURE.md`](ARCHITECTURE.md), where a
+State at the 0.27.0 release: every phase except F11 and F12 implemented and
+tested, and recurrence, joint and cross plots computed on a GPU when there is
+one (the test count lives in [`ARCHITECTURE.md`](ARCHITECTURE.md), where a
 test keeps it true); one complete real study carried end to end (49 children,
 32-channel EEG at 500 Hz, two recording blocks, delta and theta envelope
 dynamics, subject-level classification).

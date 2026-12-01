@@ -2,11 +2,23 @@
 
 All notable changes to this project. Language policy: English throughout [DD-30].
 
-## [0.27.0.dev0] — unreleased
+## [0.27.0] — 2026-12-01
 
-Development after 0.26.0. Still planned: FAN and per-block thresholds and the
-thresholds of `windowed_recurrence` on the GPU; two GPUs from one call; the
-user guide.
+Joint and cross recurrence plots in batches, on the CPU or a GPU. `batch_rqa`
+takes `kind="jrp"` and `kind="crp"` with the other trajectories in
+`sources`, as `windowed_recurrence` does, and each row is what the
+single-plot path gives with the same seed. On an RTX 3090 one card computes
+joint plots 11 to 19 times faster than twenty CPU cores and cross plots 5 to
+6 times, for windows of 1280 and 2560 points (DD-128, DD-129). No existing
+number changes.
+
+**Upgrading from 0.26**
+
+- Nothing moves: every existing table, threshold and histogram is the same.
+- `batch_rqa`'s `theiler` defaults to `None`, which is 1 for recurrence plots
+  as before. A call that passes `theiler=1` explicitly is unaffected.
+- Pin this release with
+  `pip install "recurra @ git+https://github.com/IgnacioRodro/recurra.git@v0.27.0"`.
 
 **New: joint and cross plots in batches, on the CPU or a GPU** (DD-128, DD-129)
 
@@ -33,7 +45,14 @@ user guide.
 - `sample_cross_indices` (the pairs a cross threshold measures, split from
   `sample_cross_distances` with the same use of the generator), and the
   diagonal profile's summary shared by `crqa` and the batches.
-- `tools/benchmark_engine.py --kinds rp jrp crp` measures the three.
+- `tools/benchmark_engine.py --kinds rp jrp crp` measures the three; on the
+  device it now warms up with the timed call itself and then measures a batch
+  of another size, so a session's first-call costs stay out of the speed.
+- Measured on an RTX 3090 (mixed precision, windows per second at 1280 and
+  2560 points): joint plots of a phase circle and an amplitude 813 and 399,
+  of two amplitudes 870 and 464; cross plots of two phase circles 955 and
+  367; twenty CPU cores 76, 68 and 200 at 1280 points. Two cards together
+  double it. Data in `docs/data/benchmarks/gpu_rtx3090_0.27.0.dev0_jrp_crp.txt`.
 
 **Corrections to the 0.26.0 notes**
 

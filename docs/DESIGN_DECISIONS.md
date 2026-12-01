@@ -135,8 +135,8 @@ Status: `accepted` · `provisional` · `revised` · `rejected`
 | [DD-125](#dd-125) | **Two engines, one answer: the torch engine and `engine="auto"`** | accepted, validated on CUDA | F17 |
 | [DD-126](#dd-126) | **By default a batch uses every physical core** | accepted | F17 |
 | [DD-127](#dd-127) | **The device searches lines using the symmetry of the plot, and fuses its float32 decisions** | accepted, measured on CUDA | F17 |
-| [DD-128](#dd-128) | **Joint recurrence plots in batches and on the device** | accepted (CUDA measurement pending) | F17 |
-| [DD-129](#dd-129) | **Cross recurrence plots in batches and on the device, in two passes** | accepted (CUDA measurement pending) | F17 |
+| [DD-128](#dd-128) | **Joint recurrence plots in batches and on the device** | accepted, measured on CUDA | F17 |
+| [DD-129](#dd-129) | **Cross recurrence plots in batches and on the device, in two passes** | accepted, measured on CUDA | F17 |
 
 ---
 
@@ -5332,8 +5332,8 @@ last bit, so the same change there would need its own decision.
 <a id="dd-128"></a>
 ## DD-128 · Joint recurrence plots in batches and on the device
 
-**Status:** accepted (0.27.0); the speed on CUDA is to be measured. Extends
-[DD-125] and [DD-127]; changes no existing result.
+**Status:** accepted (0.27.0), measured on CUDA (RTX 3090). Extends [DD-125]
+and [DD-127]; changes no existing result.
 
 **Context.** The joint plot of [DD-20] -- subsystems with the same time base
 and any dimensions, each with its own threshold at its own rate -- existed
@@ -5410,6 +5410,32 @@ subsystem, 4 (two subsystems of order one and one 4000 units wide, in mixed
 precision). Tests: `tests/test_engine.py`; the `cuda` ones run where a GPU
 is.
 
+**Measured on CUDA** (RTX 3090, 200 windows per size, the twenty CPU cores
+with their worker processes started; `docs/data/benchmarks/
+gpu_rtx3090_0.27.0.dev0_jrp_crp.txt`). Windows per second:
+
+| plot | points | one card, mixed | one card, double | 20 cores | card / cores |
+|---|---:|---:|---:|---:|---:|
+| RP (d = 3) | 1280 | 912 | 798 | 121 | 7.6 |
+| JRP (2 + 1) | 1280 | 813 | 723 | 76 | 10.7 |
+| JRP (1 + 1) | 1280 | 870 | 865 | 68 | 12.8 |
+| RP (d = 3) | 2560 | 444 | 294 | 59 | 7.5 |
+| JRP (2 + 1) | 2560 | 399 | 267 | 24 | 16.8 |
+| JRP (1 + 1) | 2560 | 464 | 331 | 25 | 18.7 |
+
+A joint plot runs at 90 to 105 % of the speed of a recurrence plot of the
+same size: two decisions of lower dimension cost about one of dimension 3,
+and the line search is the same. The reference engine is slower on joint
+plots than on recurrence plots because it walks each subsystem again for its
+rate; the device counts the rates while deciding. With both cards measuring
+at once, each kept its speed at 2560 points (393 and 398 windows per
+second). The peak device memory stayed under the 8 GB budget (3.2 GB in
+mixed, 6.4 GB in double). Where the time goes at 2560 points (mixed): 39 %
+deciding the two subsystems, 15 % vertical and white lines, 11 % diagonals,
+16 % thresholds. In the runs where a joint plot at 1280 points was the first
+device measurement of the process, the timed call included a cost of the
+first call; the benchmark now warms up with the timed call itself.
+
 **Consequences.** No existing result changes. `batch_rqa`'s `theiler` now
 defaults to `None`, which is 1 for recurrence and joint plots as before (see
 [DD-129] for why).
@@ -5419,8 +5445,8 @@ defaults to `None`, which is 1 for recurrence and joint plots as before (see
 <a id="dd-129"></a>
 ## DD-129 · Cross recurrence plots in batches and on the device, in two passes
 
-**Status:** accepted (0.27.0); the speed on CUDA is to be measured. Extends
-[DD-125] and [DD-127]; changes no existing result.
+**Status:** accepted (0.27.0), measured on CUDA (RTX 3090). Extends [DD-125]
+and [DD-127]; changes no existing result.
 
 **Context.** The cross plot compares two trajectories in one space: the
 second, at instant `j`, near the first at instant `i`. It is rectangular and
@@ -5488,7 +5514,18 @@ with density 1; path 2 equal to its CPU table. Deliberate errors: diagonals
 on one side only made 18 tests fail; each trajectory centred by its own mean,
 16; the main diagonal counted twice, 15. Tests: `tests/test_engine.py`.
 
-**Consequences.** No existing result changes. A cross plot costs about one
-more decision of each cell than a recurrence plot of the same size; the
-CUDA measurement will say how much that is in time.
+**Measured on CUDA** (as in [DD-128]; trajectories of dimension 2). Windows
+per second: one card in mixed precision 955 at 1280 points and 367 at 2560
+(double 714 and 231), against 200 and 60 on the twenty cores: 4.8 and 6.1
+times. Both cards measuring at once kept their speed (937 + 940 windows per
+second at 1280, 375 + 372 at 2560), so two processes double it. Peak device
+memory 3.4 GB in mixed, 7.1 GB in double. At 2560 points the cross plot costs
+1.2 times a recurrence plot of dimension 3 -- the second decision of every
+cell -- with the time split among deciding (21 %), diagonals (26 %) and the
+vertical and white lines (29 %). At 1280 points it is as fast as a
+recurrence plot.
+
+**Consequences.** No existing result changes. A cross plot costs one more
+decision of each cell than a recurrence plot of the same size: 1.2 times its
+time at 2560 points.
 
