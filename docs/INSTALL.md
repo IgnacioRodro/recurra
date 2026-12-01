@@ -409,7 +409,12 @@ numbers rather than run out of memory.
 **The first call is slower.** On a CUDA device the engine compiles its
 float32 decisions into one GPU kernel with `torch.compile` [DD-127], which
 takes from a few seconds to a minute the first time a metric and dimension are
-used, and is cached on disk afterwards. The Linux builds of PyTorch include
+used in a process. PyTorch keeps what it compiled on disk, but every new
+process pays most of it again: on an RTX 3090 the first joint plot of a
+process took 8 to 12 s even after another process had compiled the same
+kernels [DD-128]. Later calls in the same process do not pay it, whatever
+their batch size or window length, so start one process per GPU and give it
+many windows. The Linux builds of PyTorch include
 the compiler it needs (Triton). Where it is missing or fails, the engine says
 so once and decides without the fused kernel: slower, with the same numbers.
 `rc.set_config(gpu_compile=False)` skips the attempt.

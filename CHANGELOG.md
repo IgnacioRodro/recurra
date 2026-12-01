@@ -8,6 +8,13 @@ Development after 0.27.0. Planned: FAN and per-block thresholds and the
 thresholds of `windowed_recurrence` on the GPU; two GPUs from one call; the
 user guide.
 
+- The benchmark of the 0.27.0 release, with joint and cross plots on one card
+  and on both at once, is in
+  `docs/data/benchmarks/gpu_rtx3090_0.27.0_release_jrp_crp.txt`. DD-128 and
+  `docs/INSTALL.md` now say what the first call of a process costs: 8 to 12 s
+  for the first joint plot, paid again by every new process even when another
+  one has compiled the same kernels, and not again within the process.
+
 ## [0.27.0] — 2026-12-01
 
 Joint and cross recurrence plots in batches, on the CPU or a GPU. `batch_rqa`

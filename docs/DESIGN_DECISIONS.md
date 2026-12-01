@@ -5436,6 +5436,22 @@ deciding the two subsystems, 15 % vertical and white lines, 11 % diagonals,
 device measurement of the process, the timed call included a cost of the
 first call; the benchmark now warms up with the timed call itself.
 
+*Measured on the 0.27.0 release*
+(`docs/data/benchmarks/gpu_rtx3090_0.27.0_release_jrp_crp.txt`). The device
+repeated its speeds within 3 % (joint plots of a phase circle and an
+amplitude 809 and 402 windows per second at 1280 and 2560 points, of two
+amplitudes 894 and 469). The first call of a process compiles the fused
+kernels: 8 to 12 seconds for the first joint plot, most of it starting the
+compiler, since the joint plot of two amplitudes needs one kernel and still
+took 9 s; 0.7 to 1.2 s for the first cross plot of a process that had already
+compiled them. Every new process paid it again, also after another process
+had compiled the same kernels: what PyTorch keeps on disk does not remove it.
+It did not come back when the batch size changed (200 to 163 windows) or the
+window length did (1280 to 2560 points). Both cards measuring at once ran
+at 91 to 100 % of their speed alone. The twenty CPU cores varied more between
+runs of the same day than the device did: 47 and 76 windows per second for
+joint plots of 1280 points, 149 and 200 for cross plots.
+
 **Consequences.** No existing result changes. `batch_rqa`'s `theiler` now
 defaults to `None`, which is 1 for recurrence and joint plots as before (see
 [DD-129] for why).
