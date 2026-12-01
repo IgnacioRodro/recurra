@@ -2,6 +2,12 @@
 
 All notable changes to this project. Language policy: English throughout [DD-30].
 
+## [0.28.0.dev0] — unreleased
+
+Development after 0.27.0. Planned: FAN and per-block thresholds and the
+thresholds of `windowed_recurrence` on the GPU; two GPUs from one call; the
+user guide.
+
 ## [0.27.0] — 2026-12-01
 
 Joint and cross recurrence plots in batches, on the CPU or a GPU. `batch_rqa`
